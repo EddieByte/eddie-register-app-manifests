@@ -4,38 +4,46 @@ Infrastructure-as-Code (IaC) repository for the Eddie Register App. This repo us
 
 ## What the Application Does
 
-The refactored application is a small Java web registration workflow with the following user-facing flow:
+A small Java web app (JSP + servlets on Tomcat 9) with real user accounts stored in Amazon RDS PostgreSQL:
 
-- **Home page** with a welcome message and a call-to-action to create an account.
-- **Registration form** that collects:
-  - Full name
-  - Mobile number
-  - Email address
-  - Password
-  - Password confirmation
-- **Servlet-based submission** that handles the POST request from the registration form.
-- **Thank-you page** shown after a successful registration submission.
-- **About page** describing the project and the deployment pipeline context.
+- **Register**, then you are logged straight in
+- **Log in / Log out**
+- **My account**: profile (mobile number partly masked) and **Delete account** (password required)
+- **Community**: member count and recent sign-ups, shown only as "First L."
+- **`/health`**: returns 200 when the database is reachable (used by monitoring)
 
-This repository is the Kubernetes and GitOps layer that deploys that application into an EKS-ready environment.
+The application source lives in [eddie-register-app](https://github.com/EddieByte/eddie-register-app).
+This repository is the Kubernetes and GitOps layer that deploys it.
 
 ## Repository Structure
 
-- `base/`: Shared Kubernetes manifests used across all environments.
-- `overlays/`: Environment-specific Kustomize overlays.
-  - `dev/`: Development overlay.
-  - `staging/`: Staging overlay.
-  - `prod/`: Production overlay.
-- `argocd/`: ArgoCD `Application` manifests used to bootstrap deployment from Git.
+```
+base/                 Deployment + Service shared by every environment
+overlays/
+  dev/                1 replica; image tag updated automatically by Jenkins
+  staging/            2 replicas (no ArgoCD Application yet)
+  prod/               3 replicas
+argocd/
+  application-dev.yaml       Deploys overlays/dev (with Slack deploy notifications)
+  application-prod.yaml      Deploys overlays/prod
+  monitoring.yaml            kube-prometheus-stack (Prometheus, Alertmanager, Grafana)
+  blackbox-exporter.yaml     Uptime + database health probes
+  notifications/             Slack service config for ArgoCD Notifications
+monitoring/
+  kube-prometheus-stack-values.yaml   Sizing, Slack alert routing, app alert rules
+  blackbox-exporter-values.yaml       What to probe (/home.jsp and /health)
+```
 
 ## Deployment Model
 
-The manifests define a simple application deployment stack:
-
-- A **Deployment** running the `eddie-register-app` container image.
+- A **Deployment** running the `eddiebyte/eddie-register-app` image, with liveness and
+  readiness probes on `/home.jsp` (which works even if the database is down).
+- Database settings come from the `register-app-db` **Secret** (see below), never from Git.
 - A **Service** of type `LoadBalancer`: AWS creates a Classic Load Balancer that makes the app
   reachable from the internet.
-- **ArgoCD Application** resources for `dev` and `prod` synchronization.
+- **Monitoring**, deployed the same GitOps way: Prometheus, Grafana and Alertmanager, plus a
+  blackbox exporter that probes the site and its database health. Alerts go to Slack, with a
+  separate green "Recovered" message when a problem clears.
 
 ## Getting Started
 

@@ -161,11 +161,14 @@ alertmanager:
         slack_configs:
           - api_url_file: /etc/alertmanager/secrets/alertmanager-slack/webhook-url
             send_resolved: true
-            title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
+            # Firing: red bar, siren, what is wrong. Resolved: green bar, tick, what recovered.
+            color: '{{ if eq .Status "firing" }}danger{{ else }}good{{ end }}'
+            title: '{{ if eq .Status "firing" }}:rotating_light: {{ .CommonLabels.alertname }}{{ else }}:white_check_mark: Recovered: {{ .CommonLabels.alertname }}{{ end }}'
             text: |-
-              {{ range .Alerts }}*{{ .Labels.severity }}* {{ if .Labels.namespace }}(`{{ .Labels.namespace }}`){{ end }}: {{ .Annotations.summary }}
+              {{ if eq .Status "firing" }}{{ range .Alerts }}*{{ .Labels.severity }}* {{ if .Labels.namespace }}(`{{ .Labels.namespace }}`){{ end }}: {{ .Annotations.summary }}
               {{ .Annotations.description }}
-              {{ end }}
+              {{ end }}{{ else }}{{ range .Alerts }}{{ if .Annotations.resolved }}{{ .Annotations.resolved }}{{ else }}Back to normal: {{ .Annotations.summary }} is no longer happening.{{ end }}
+              {{ end }}{{ end }}
     templates:
       - '/etc/alertmanager/config/*.tmpl'
 
@@ -185,6 +188,7 @@ additionalPrometheusRulesMap:
             annotations:
               summary: '{{ $labels.target }} is DOWN'
               description: '/home.jsp has not returned HTTP 2xx for 2 minutes ({{ $labels.instance }}).'
+              resolved: '{{ $labels.target }} is back up: /home.jsp is answering again.'
           - alert: RegisterAppSlow
             expr: probe_duration_seconds{target=~"register-app-.*"} > 2
             for: 5m
@@ -193,6 +197,7 @@ additionalPrometheusRulesMap:
             annotations:
               summary: '{{ $labels.target }} is slow'
               description: '/home.jsp has taken over 2s to respond for 5 minutes (now {{ $value | humanizeDuration }}).'
+              resolved: '{{ $labels.target }} is responding at normal speed again.'
       - name: register-app.database
         rules:
           - alert: RegisterAppDatabaseDown
@@ -203,6 +208,7 @@ additionalPrometheusRulesMap:
             annotations:
               summary: 'The app cannot reach its database ({{ $labels.target }})'
               description: '/health has failed for 2 minutes: registration and login are down. Check the RDS instance and the register-app-db secret.'
+              resolved: 'Database reachable again ({{ $labels.target }}): registration and login are working.'
       - name: register-app.resources
         rules:
           - alert: RegisterAppMemoryNearLimit
@@ -217,6 +223,7 @@ additionalPrometheusRulesMap:
             annotations:
               summary: '{{ $labels.pod }} is using over 90% of its memory limit'
               description: 'Tomcat in {{ $labels.namespace }}/{{ $labels.pod }} is close to its 512Mi limit and may be OOMKilled.'
+              resolved: '{{ $labels.pod }} memory use is back below 90% of its limit.'
           - alert: RegisterAppOOMKilled
             expr: |
               (kube_pod_container_status_last_terminated_reason{namespace=~"eddie-register-app-.*", reason="OOMKilled"} == 1)
@@ -227,3 +234,4 @@ additionalPrometheusRulesMap:
             annotations:
               summary: '{{ $labels.pod }} was OOMKilled and restarted'
               description: 'The container ran out of memory in {{ $labels.namespace }}. Consider raising the memory limit.'
+              resolved: '{{ $labels.pod }} has been running without memory restarts again.'
