@@ -17,4 +17,4 @@ patchesStrategicMerge:
 images:
 - name: eddiebyte/eddie-register-app
   newName: eddiebyte/eddie-register-app
-  newTag: 1.1.0-1-edc214f
+  newTag: 1.1.0-2-bfa24de
